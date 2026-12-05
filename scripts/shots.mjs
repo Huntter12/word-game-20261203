@@ -11,6 +11,7 @@ import { join, extname } from 'node:path';
 import { createRequire } from 'node:module';
 import { BLENDS } from '../game/src/words.js';
 import { shuffleWith } from '../game/src/forge.js';
+import { roundKind, splitFor } from '../game/src/split.js';
 import { CONFIG } from '../game/src/config.js';
 
 const require = createRequire(import.meta.url);
@@ -82,8 +83,12 @@ for (const s of shots) {
 }
 
 // ---- live playtest: full game, seed 42 ----
+// Each round's answer is its own: the blend on forge rounds, the
+// missing parent on split rounds. Seed 42 carries 3 split rounds.
 const SEED = 42;
 const order = shuffleWith(SEED, BLENDS).slice(0, CONFIG.ROUNDS_PER_GAME);
+const answers = order.map((entry, i) => (roundKind(entry, i) === 'split' ? splitFor(entry).target : entry.blend));
+const splitCount = order.filter((entry, i) => roundKind(entry, i) === 'split').length;
 await page.goto(`http://localhost:${PORT}/?seed=${SEED}`, { waitUntil: 'load', timeout: 30000 });
 const transitions = [];
 const hud = () => page.evaluate(() => ({
@@ -101,9 +106,9 @@ let st = await hud();
 transitions.push(`start: round=${st.round} score=${st.score}`);
 
 // Round 1: one wrong guess, one hint, then solve — proves strike + hint paths.
-const first = order[0];
-const wrong = first.blend.split('').reverse().join('');
-await page.keyboard.type(wrong === first.blend ? 'z'.repeat(first.blend.length) : wrong, { delay: 30 });
+const first = answers[0];
+const wrong = first.split('').reverse().join('');
+await page.keyboard.type(wrong === first ? 'z'.repeat(first.length) : wrong, { delay: 30 });
 await page.keyboard.press('Enter');
 await sleep(300);
 st = await hud();
@@ -112,21 +117,23 @@ await page.keyboard.press('h');
 await sleep(1300); // H arms a shortcut for 900 ms, then the hint fires
 const hintTiles = await page.evaluate(() => document.querySelectorAll('.tile-hint').length);
 transitions.push(`hint: revealedTiles=${hintTiles} (expect 1)`);
-await page.keyboard.type(first.blend, { delay: 30 });
+await page.keyboard.type(first, { delay: 30 });
 await page.keyboard.press('Enter');
 await sleep(2200);
 st = await hud();
 transitions.push(`round 1 solved: round=${st.round} score=${st.score} streak=${st.streak}`);
 
-// Rounds 2-10: solve each cleanly.
+// Rounds 2-10: solve each cleanly (split rounds with the missing parent).
 for (let i = 1; i < order.length; i += 1) {
-  const blend = order[i].blend;
-  await page.keyboard.type(blend, { delay: 25 });
+  const answer = answers[i];
+  const kind = roundKind(order[i], i);
+  await page.keyboard.type(answer, { delay: 25 });
   await page.keyboard.press('Enter');
   await sleep(2100);
   st = await hud();
-  transitions.push(`round ${i + 1} solved (${blend}): round=${st.round} score=${st.score}`);
+  transitions.push(`round ${i + 1} solved (${kind}: ${answer}): round=${st.round} score=${st.score}`);
 }
+transitions.push(`split rounds in this game: ${splitCount} (expect 3)`);
 st = await hud();
 transitions.push(`results: rank=${st.resultsRank} score=${st.score}`);
 

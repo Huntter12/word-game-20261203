@@ -5,7 +5,7 @@
 // they only drive the public game flow (start, guess, hint, advance).
 import { CONFIG } from './config.js';
 import { BLENDS } from './words.js';
-import { startGame, submitGuess, advanceRound, shuffleWith } from './forge.js';
+import { startGame, submitGuess, advanceRound, shuffleWith, roundAnswer } from './forge.js';
 import { mulberry32 } from './forge.js';
 import { makeSparks, drawSparks } from './render.js';
 
@@ -51,9 +51,14 @@ function stagePlay(api) {
 function stageForge(api) {
   const blend = freshGame(api);
   const game = api.game;
-  // Solve the round for real, then freeze one burst of sparks over the
-  // glowing anvil so the frame holds the strike at its peak.
-  submitGuess(game, blend, 9);
+  // Walk to the first split round (round 3 on seed 1: PODCAST, given
+  // POD, find CAST) and solve it for real, then freeze one burst of
+  // sparks over the glowing anvil so the frame holds the strike at
+  // its peak. The shot is the game's second wordplay skill, solved.
+  while (game.round.kind !== 'split' && game.roundIndex < CONFIG.ROUNDS_PER_GAME - 1) {
+    advanceRound(game);
+  }
+  submitGuess(game, roundAnswer(game.round), 9);
   api.render();
   api.burstSparksAtAnvil();
   const rng = mulberry32(SHOT_SEED);
@@ -73,8 +78,10 @@ function stageResults(api) {
   api.setInput('');
   // Play a full game through the real rules: solve seven rounds fast,
   // shatter three with three wrong guesses each, then show the rank.
+  // Each round is solved with its own answer — the blend on forge
+  // rounds, the missing parent on split rounds.
   for (let round = 0; round < CONFIG.ROUNDS_PER_GAME; round += 1) {
-    const blend = game.round.entry.blend;
+    const blend = roundAnswer(game.round);
     if (round % 10 < 7) {
       submitGuess(game, blend, 8 + round);
     } else {

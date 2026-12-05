@@ -3,7 +3,7 @@
 // Rendering is a pure function of the game state: main.js calls one of
 // these after every move, and the screen is rebuilt from scratch.
 import { CONFIG } from './config.js';
-import { gameResults } from './forge.js';
+import { gameResults, roundAnswer } from './forge.js';
 import { meltSplit, meltCaption, demoMeltEntry } from './melt.js';
 import { buildKeyboard, keyMarksFor } from './input.js';
 
@@ -40,7 +40,32 @@ function meltDemoHtml() {
         <span class="melt-word">${meltWordHtml(entry.b, split.bPart.length, split.from)}</span>
         <span class="melt-arrow" aria-hidden="true">→</span>
         <span class="melt-blend">${escapeHtml(entry.blend.toUpperCase())}</span>
+      </div>
+      <div class="melt-demo melt-demo-split" aria-label="How a blend is split: brunch minus breakfast leaves lunch">
+        <span class="melt-demo-label">SPLIT IT BACK</span>
+        <span class="melt-blend">${escapeHtml(entry.blend.toUpperCase())}</span>
+        <span class="melt-arrow" aria-hidden="true">−</span>
+        <span class="melt-word">${meltWordHtml(entry.a, split.aPart.length, 'head')}</span>
+        <span class="melt-arrow" aria-hidden="true">→</span>
+        <span class="melt-blend">${escapeHtml(entry.b.toUpperCase())}</span>
       </div>`;
+}
+
+/**
+ * The blend on a split round, letter by letter: the part the given
+ * parent contributed glows molten gold (it is known), the part the
+ * missing parent contributed stays dim with a dotted underline (it
+ * is what the player must find). The chip is the deduction itself,
+ * drawn live while the round is played — not only after it is solved.
+ */
+function splitBlendHtml(entry, given) {
+  const split = meltSplit(entry);
+  if (!split) return escapeHtml(entry.blend.toUpperCase());
+  const letters = entry.blend.toUpperCase().split('');
+  return letters.map((letter, i) => {
+    const fromGiven = given === 'a' ? i < split.aPart.length : i >= split.aPart.length;
+    return `<span class="${fromGiven ? 'split-lit' : 'split-dim'}">${escapeHtml(letter)}</span>`;
+  }).join('');
 }
 
 function tileHtml(letter, mark, extra = '') {
@@ -59,7 +84,7 @@ export function renderTitle(screen, game, callbacks) {
         <h2>HOW TO PLAY</h2>
         <ol>
           <li><strong>Read the clue</strong> and the two parent words on the forge.</li>
-          <li><strong>Type the blended word</strong> on the anvil — e.g. <em>breakfast + lunch = brunch</em>.</li>
+          <li><strong>Type the blended word</strong> on the anvil — e.g. <em>breakfast + lunch = brunch</em>. On <strong>SPLIT rounds</strong>, name the missing parent instead.</li>
           <li><strong>Green</strong> is the right letter in the right place, <strong>amber</strong> the right letter in the wrong place, <strong>grey</strong> is not in the word.</li>
           <li><strong>Three wrong guesses</strong> shatter the round. A hint reveals a letter for 25 points. Streaks multiply your score.</li>
           <li>Forge all <strong>10 rounds</strong> and earn your smith’s rank.</li>
@@ -84,7 +109,8 @@ export function renderTitle(screen, game, callbacks) {
 export function renderPlay(screen, game, input, callbacks) {
   const round = game.round;
   const entry = round.entry;
-  const answer = entry.blend;
+  const answer = roundAnswer(round);
+  const isSplit = round.kind === 'split';
   const marks = keyMarksFor(round.guesses);
   const solved = round.solved;
   const failed = round.failed;
@@ -105,21 +131,43 @@ export function renderPlay(screen, game, input, callbacks) {
     }
   }
   const banner = solved
-    ? `<div class="banner banner-solved">FORGED! +${round.points} points — ${escapeHtml(entry.flavour)}</div>`
+    ? isSplit
+      ? `<div class="banner banner-solved">SPLIT! +${round.points} points — ${escapeHtml(entry.blend.toUpperCase())} was ${escapeHtml(round.given.toUpperCase())} + ${escapeHtml(round.target.toUpperCase())}. ${escapeHtml(entry.flavour)}</div>`
+      : `<div class="banner banner-solved">FORGED! +${round.points} points — ${escapeHtml(entry.flavour)}</div>`
     : failed
-      ? `<div class="banner banner-failed">The round shatters — the blend was <strong>${escapeHtml(answer.toUpperCase())}</strong>. ${escapeHtml(entry.flavour)}</div>`
-      : `<div class="banner banner-clue">${escapeHtml(entry.clue)}</div>`;
-  // Once the round is over the melt is drawn, not described: the parent
-  // cards light up exactly the letters that forged the blend, and one
-  // line names the split. While the round is live the parents stay
-  // plain — the melt must never give the answer away early.
+      ? isSplit
+        ? `<div class="banner banner-failed">The round shatters — the missing parent was <strong>${escapeHtml(round.target.toUpperCase())}</strong>. ${escapeHtml(entry.flavour)}</div>`
+        : `<div class="banner banner-failed">The round shatters — the blend was <strong>${escapeHtml(answer.toUpperCase())}</strong>. ${escapeHtml(entry.flavour)}</div>`
+      : isSplit
+        ? `<div class="banner banner-clue"><strong>SPLIT THE BLEND</strong> — one parent is ${escapeHtml(round.given.toUpperCase())}. ${escapeHtml(entry.clue)}</div>`
+        : `<div class="banner banner-clue">${escapeHtml(entry.clue)}</div>`;
+  // Once a forge round is over the melt is drawn, not described: the
+  // parent cards light up exactly the letters that forged the blend,
+  // and one line names the split. While the round is live the parents
+  // stay plain — the melt must never give the answer away early. A
+  // split round never melts its parents: its answer IS a parent, so
+  // its caption names the equation instead.
   const melt = meltSplit(entry);
-  const showMelt = (solved || failed) && melt !== null;
+  const showMelt = (solved || failed) && melt !== null && !isSplit;
   const parentA = showMelt ? meltWordHtml(entry.a, melt.aPart.length, 'head') : escapeHtml(entry.a.toUpperCase());
   const parentB = showMelt ? meltWordHtml(entry.b, melt.bPart.length, melt.from) : escapeHtml(entry.b.toUpperCase());
   const meltCaptionHtml = showMelt
     ? `<p class="melt-caption">${solved ? 'MELTED' : 'THE MELT WAS'}: ${escapeHtml(meltCaption(entry))} → <strong>${escapeHtml(answer.toUpperCase())}</strong></p>`
-    : '';
+    : isSplit && (solved || failed)
+      ? `<p class="melt-caption">SPLIT: ${escapeHtml(entry.blend.toUpperCase())} − ${escapeHtml(round.given.toUpperCase())} = <strong>${escapeHtml(round.target.toUpperCase())}</strong></p>`
+      : '';
+  const parentsHtml = isSplit
+    ? `<div class="split-blend" aria-label="The blend to split"><span class="split-blend-label">BLEND</span><span class="split-blend-word">${splitBlendHtml(entry, round.givenSide)}</span></div>
+      <div class="parents">
+        <div class="parent-card"><span class="parent-label">GIVEN PARENT</span><span class="parent-word">${escapeHtml(round.given.toUpperCase())}</span></div>
+        <div class="parents-plus" aria-hidden="true">−</div>
+        <div class="parent-card"><span class="parent-label">MISSING PARENT</span><span class="parent-word">${solved || failed ? escapeHtml(round.target.toUpperCase()) : '?'}</span></div>
+      </div>`
+    : `<div class="parents">
+        <div class="parent-card${showMelt ? ' parent-melted' : ''}"><span class="parent-label">WORD ONE</span><span class="parent-word">${parentA}</span></div>
+        <div class="parents-plus" aria-hidden="true">+</div>
+        <div class="parent-card${showMelt ? ' parent-melted' : ''}"><span class="parent-label">WORD TWO</span><span class="parent-word">${parentB}</span></div>
+      </div>`;
   const event = game.lastEvent;
   const note = event && event.type === 'repeat'
     ? `<p class="note">Already tried “${escapeHtml(event.guess.toUpperCase())}” — no fuel lost.</p>`
@@ -128,11 +176,7 @@ export function renderPlay(screen, game, input, callbacks) {
       : '';
   screen.innerHTML = `
     <section class="forge-screen">
-      <div class="parents">
-        <div class="parent-card${showMelt ? ' parent-melted' : ''}"><span class="parent-label">WORD ONE</span><span class="parent-word">${parentA}</span></div>
-        <div class="parents-plus" aria-hidden="true">+</div>
-        <div class="parent-card${showMelt ? ' parent-melted' : ''}"><span class="parent-label">WORD TWO</span><span class="parent-word">${parentB}</span></div>
-      </div>
+      ${parentsHtml}
       ${banner}
       ${meltCaptionHtml}
       <div class="history">${history}</div>
@@ -153,7 +197,7 @@ export function renderPlay(screen, game, input, callbacks) {
         <button type="button" class="small-button" id="pause-button">PAUSE (P)</button>
       </div>
       <div class="keyboard" id="keyboard"></div>
-      <p class="round-meta">Round ${game.roundIndex + 1} of ${CONFIG.ROUNDS_PER_GAME} · ${round.guesses.length} guess${round.guesses.length === 1 ? '' : 'es'} · ${round.hintsUsed} hint${round.hintsUsed === 1 ? '' : 's'} used</p>
+      <p class="round-meta">Round ${game.roundIndex + 1} of ${CONFIG.ROUNDS_PER_GAME}${isSplit ? ' · SPLIT ROUND' : ''} · ${round.guesses.length} guess${round.guesses.length === 1 ? '' : 'es'} · ${round.hintsUsed} hint${round.hintsUsed === 1 ? '' : 's'} used</p>
     </section>`;
   buildKeyboard(document.getElementById('keyboard'), callbacks.onKey, marks);
   document.getElementById('hint-button').addEventListener('click', callbacks.onHint);
@@ -175,7 +219,7 @@ export function renderResults(screen, game, callbacks) {
     best = Math.max(best, results.score);
   }
   const recap = results.recap.map((row) => (
-    `<li><span class="recap-num">${row.index}.</span> <strong>${escapeHtml(row.blend.toUpperCase())}</strong> <span class="recap-parents">${escapeHtml(row.parents)}</span></li>`
+    `<li><span class="recap-num">${row.index}.</span> <strong>${escapeHtml(row.blend.toUpperCase())}</strong> <span class="recap-parents">${escapeHtml(row.parents)}</span>${row.kind === 'split' ? ' <span class="recap-kind">SPLIT</span>' : ''}</li>`
   )).join('');
   screen.innerHTML = `
     <section class="results-screen">

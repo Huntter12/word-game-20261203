@@ -4,6 +4,12 @@
 // in the screenshot stager and in the build-time tests.
 import { BLENDS } from './words.js';
 import { CONFIG } from './config.js';
+import { roundKind, splitFor } from './split.js';
+
+/** The word a round asks for: the blend on a forge round, the missing parent on a split round. */
+export function roundAnswer(round) {
+  return round.kind === 'split' ? round.target : round.entry.blend;
+}
 
 /** Small deterministic PRNG (mulberry32): one seed, one game order. */
 export function mulberry32(seed) {
@@ -101,14 +107,20 @@ export function startGame(game) {
   game.bestStreak = 0;
   game.correct = 0;
   game.hintsSpent = 0;
-  game.round = newRound(game.rounds[0]);
+  game.round = newRound(game.rounds[0], 0);
   game.lastEvent = { type: 'started' };
   return game;
 }
 
-function newRound(entry) {
+function newRound(entry, roundIndex) {
+  const kind = roundKind(entry, roundIndex);
+  const split = kind === 'split' ? splitFor(entry) : null;
   return {
     entry,
+    kind,
+    given: split ? split.givenWord : null,
+    givenSide: split ? split.given : null,
+    target: split ? split.target : null,
     guesses: [],
     strikes: 0,
     hintsUsed: 0,
@@ -135,7 +147,7 @@ export function currentRound(game) {
 export function submitGuess(game, word, secondsUsed = 0) {
   const round = game.round;
   const guess = String(word ?? '').toLowerCase().trim();
-  const answer = round.entry.blend;
+  const answer = roundAnswer(round);
   if (round.solved || round.failed || game.phase !== 'play') {
     return { type: 'ignored' };
   }
@@ -180,7 +192,7 @@ export function useHint(game) {
   const round = game.round;
   if (round.solved || round.failed || game.phase !== 'play') return null;
   if (round.hintsUsed >= CONFIG.HINTS_PER_ROUND) return null;
-  const answer = round.entry.blend;
+  const answer = roundAnswer(round);
   const hidden = [];
   for (let i = 0; i < answer.length; i += 1) {
     if (!round.revealed[i]) hidden.push(i);
@@ -200,7 +212,7 @@ export function skipRound(game) {
   if (round.solved || round.failed || game.phase !== 'play') return null;
   round.failed = true;
   game.streak = 0;
-  game.lastEvent = { type: 'skipped', answer: round.entry.blend };
+  game.lastEvent = { type: 'skipped', answer: roundAnswer(round) };
   return game.lastEvent;
 }
 
@@ -215,7 +227,7 @@ export function advanceRound(game) {
     return false;
   }
   game.roundIndex += 1;
-  game.round = newRound(game.rounds[game.roundIndex]);
+  game.round = newRound(game.rounds[game.roundIndex], game.roundIndex);
   game.lastEvent = { type: 'round', index: game.roundIndex };
   return true;
 }
@@ -235,6 +247,7 @@ export function gameResults(game) {
       index: i + 1,
       blend: entry.blend,
       parents: `${entry.a} + ${entry.b}`,
+      kind: roundKind(entry, i),
     })),
   };
 }

@@ -2,7 +2,7 @@
 // the animation loop. Game rules live in forge.js, drawing in
 // render.js, sound in audio.js; this file only connects them.
 import { CONFIG } from './config.js';
-import { createGame, startGame, submitGuess, useHint, skipRound, advanceRound } from './forge.js';
+import { createGame, startGame, submitGuess, useHint, skipRound, advanceRound, roundAnswer } from './forge.js';
 import { ForgeAudio } from './audio.js';
 import { attachKeyboard } from './input.js';
 import { buildHud, updateHud, setMuteLabel } from './hud.js';
@@ -181,7 +181,7 @@ function handleKey(value) {
 }
 
 function typeLetter(value) {
-  const answer = game.round.entry.blend;
+  const answer = roundAnswer(game.round);
   if (input.length < answer.length) {
     input += value;
     audio.tick();
@@ -194,13 +194,13 @@ function handleGuessKey(value) {
     if (value === 'enter' && round && (round.solved || round.failed)) advance();
     return;
   }
-  const answer = round.entry.blend;
+  const answer = roundAnswer(round);
   if (value === 'backspace') {
     input = input.slice(0, -1);
     render();
   } else if (value === 'enter') {
     if (input.length !== answer.length) {
-      announce(`The blend is ${answer.length} letters long.`);
+      announce(`The ${round.kind === 'split' ? 'missing parent' : 'blend'} is ${answer.length} letters long.`);
       return;
     }
     const event = submitGuess(game, input, secondsUsed());
@@ -208,7 +208,7 @@ function handleGuessKey(value) {
       audio.clang();
       audio.sparkle();
       burstSparksAtAnvil();
-      announce(`Forged! ${answer.toUpperCase()}, ${event.points} points.`);
+      announce(`${round.kind === 'split' ? 'Split' : 'Forged'}! ${answer.toUpperCase()}, ${event.points} points.`);
       input = '';
       render();
       scheduleAdvance(CONFIG.STRIKE_CELEBRATION_MS);
@@ -261,7 +261,7 @@ function handleSkip() {
   const event = skipRound(game);
   if (!event) return;
   audio.thud();
-  announce(`Skipped. The blend was ${event.answer.toUpperCase()}.`);
+  announce(`Skipped. The ${game.round.kind === 'split' ? 'missing parent' : 'blend'} was ${event.answer.toUpperCase()}.`);
   input = '';
   render();
   scheduleAdvance(CONFIG.STRIKE_CELEBRATION_MS);
