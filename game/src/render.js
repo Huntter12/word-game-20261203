@@ -4,12 +4,43 @@
 // these after every move, and the screen is rebuilt from scratch.
 import { CONFIG } from './config.js';
 import { gameResults } from './forge.js';
+import { meltSplit, meltCaption, demoMeltEntry } from './melt.js';
 import { buildKeyboard, keyMarksFor } from './input.js';
 
 const FEEDBACK_LABEL = { correct: 'right letter, right place', present: 'right letter, wrong place', absent: 'not in the word' };
 
 function escapeHtml(text) {
   return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+/**
+ * One parent word with its melted letters lit: the letters that
+ * forged the blend glow molten gold, the rest dim. WordA gives its
+ * head (first `lit` letters); wordB gives its tail (last `lit`
+ * letters) or its head, per the melt split.
+ */
+function meltWordHtml(word, lit, from) {
+  const letters = word.toUpperCase().split('');
+  return letters.map((letter, i) => {
+    const isLit = from === 'tail' ? i >= letters.length - lit : i < lit;
+    return `<span class="${isLit ? 'melt-lit' : 'melt-dim'}">${escapeHtml(letter)}</span>`;
+  }).join('');
+}
+
+/** The worked fusion on the title screen: BREAKFAST + LUNCH → BRUNCH. */
+function meltDemoHtml() {
+  const entry = demoMeltEntry();
+  const split = meltSplit(entry);
+  if (!split) return '';
+  return `
+      <div class="melt-demo" aria-label="How a blend is forged: breakfast plus lunch makes brunch">
+        <span class="melt-demo-label">SEE IT FORGED</span>
+        <span class="melt-word">${meltWordHtml(entry.a, split.aPart.length, 'head')}</span>
+        <span class="melt-plus" aria-hidden="true">+</span>
+        <span class="melt-word">${meltWordHtml(entry.b, split.bPart.length, split.from)}</span>
+        <span class="melt-arrow" aria-hidden="true">→</span>
+        <span class="melt-blend">${escapeHtml(entry.blend.toUpperCase())}</span>
+      </div>`;
 }
 
 function tileHtml(letter, mark, extra = '') {
@@ -23,6 +54,7 @@ export function renderTitle(screen, game, callbacks) {
       <div class="title-forge" aria-hidden="true"><span class="title-anvil">⚒</span></div>
       <h1 class="title-name">BLEND<span>SMITH</span></h1>
       <p class="title-tag">The Portmanteau Forge — two words go in, one blend comes out.</p>
+      ${meltDemoHtml()}
       <div class="howto">
         <h2>HOW TO PLAY</h2>
         <ol>
@@ -77,6 +109,17 @@ export function renderPlay(screen, game, input, callbacks) {
     : failed
       ? `<div class="banner banner-failed">The round shatters — the blend was <strong>${escapeHtml(answer.toUpperCase())}</strong>. ${escapeHtml(entry.flavour)}</div>`
       : `<div class="banner banner-clue">${escapeHtml(entry.clue)}</div>`;
+  // Once the round is over the melt is drawn, not described: the parent
+  // cards light up exactly the letters that forged the blend, and one
+  // line names the split. While the round is live the parents stay
+  // plain — the melt must never give the answer away early.
+  const melt = meltSplit(entry);
+  const showMelt = (solved || failed) && melt !== null;
+  const parentA = showMelt ? meltWordHtml(entry.a, melt.aPart.length, 'head') : escapeHtml(entry.a.toUpperCase());
+  const parentB = showMelt ? meltWordHtml(entry.b, melt.bPart.length, melt.from) : escapeHtml(entry.b.toUpperCase());
+  const meltCaptionHtml = showMelt
+    ? `<p class="melt-caption">${solved ? 'MELTED' : 'THE MELT WAS'}: ${escapeHtml(meltCaption(entry))} → <strong>${escapeHtml(answer.toUpperCase())}</strong></p>`
+    : '';
   const event = game.lastEvent;
   const note = event && event.type === 'repeat'
     ? `<p class="note">Already tried “${escapeHtml(event.guess.toUpperCase())}” — no fuel lost.</p>`
@@ -86,15 +129,22 @@ export function renderPlay(screen, game, input, callbacks) {
   screen.innerHTML = `
     <section class="forge-screen">
       <div class="parents">
-        <div class="parent-card"><span class="parent-label">WORD ONE</span><span class="parent-word">${escapeHtml(entry.a.toUpperCase())}</span></div>
+        <div class="parent-card${showMelt ? ' parent-melted' : ''}"><span class="parent-label">WORD ONE</span><span class="parent-word">${parentA}</span></div>
         <div class="parents-plus" aria-hidden="true">+</div>
-        <div class="parent-card"><span class="parent-label">WORD TWO</span><span class="parent-word">${escapeHtml(entry.b.toUpperCase())}</span></div>
+        <div class="parent-card${showMelt ? ' parent-melted' : ''}"><span class="parent-label">WORD TWO</span><span class="parent-word">${parentB}</span></div>
       </div>
       ${banner}
+      ${meltCaptionHtml}
       <div class="history">${history}</div>
       <div class="anvil-wrap${solved ? ' anvil-struck' : ''}${failed ? ' anvil-shattered' : ''}">
         <div class="anvil-tiles">${currentTiles.join('')}</div>
         <div class="anvil" aria-hidden="true"><span class="anvil-face">ANVIL</span></div>
+        <div class="anvil-ember" aria-hidden="true"></div>
+      </div>
+      <div class="feedback-legend" aria-label="What the tile colours mean">
+        <span><i class="swatch swatch-correct"></i>right letter, right place</span>
+        <span><i class="swatch swatch-present"></i>right letter, wrong place</span>
+        <span><i class="swatch swatch-absent"></i>not in the word</span>
       </div>
       ${note}
       <div class="forge-buttons">

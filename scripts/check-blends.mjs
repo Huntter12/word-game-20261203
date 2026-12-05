@@ -3,6 +3,7 @@
 // the way Wordle does (duplicate letters counted honestly).
 // Run: node scripts/check-blends.mjs
 import { BLENDS, isTrueBlend } from '../game/src/words.js';
+import { meltSplit, meltCaption, meltIsValid, demoMeltEntry } from '../game/src/melt.js';
 import { scoreFeedback, createGame, startGame, submitGuess, useHint, skipRound, advanceRound, gameResults } from '../game/src/forge.js';
 
 let failures = 0;
@@ -19,9 +20,22 @@ for (const entry of BLENDS) {
   check(`blend ${entry.blend} lowercase alpha`, /^[a-z]+$/.test(entry.blend));
   check(`blend ${entry.blend} has a clue`, typeof entry.clue === 'string' && entry.clue.length > 10);
   check(`blend ${entry.blend} has flavour`, typeof entry.flavour === 'string' && entry.flavour.length > 5);
+  // 1b. The melt: the hand-authored cut must be a genuine split, and
+  // the split's two parts must rebuild the blend exactly.
+  const split = meltSplit(entry);
+  check(`melt ${entry.blend} is valid`, meltIsValid(entry), `melt ${entry.melt}`);
+  check(`melt ${entry.blend} rebuilds the blend`, split !== null && (split.aPart + split.bPart) === entry.blend.toLowerCase(), split ? `${split.aPart} + ${split.bPart} (${split.from})` : 'no split');
+  check(`melt ${entry.blend} parts come from the parents`, split !== null && entry.a.toLowerCase().startsWith(split.aPart) && (split.from === 'tail' ? entry.b.toLowerCase().endsWith(split.bPart) : entry.b.toLowerCase().startsWith(split.bPart)));
   if (seen.has(entry.blend)) { check(`blend ${entry.blend} unique`, false); }
   seen.add(entry.blend);
 }
+
+// 1c. The title screen's worked example: brunch, BR + UNCH.
+const demo = demoMeltEntry();
+check('melt demo is brunch', demo.blend === 'brunch');
+const demoSplit = meltSplit(demo);
+check('melt demo splits BR + UNCH', demoSplit !== null && demoSplit.aPart === 'br' && demoSplit.bPart === 'unch' && demoSplit.from === 'tail');
+check('melt caption names the split', meltCaption({ a: 'binary', b: 'digit', blend: 'bit', melt: 2 }) === 'BI from BINARY + T from DIGIT');
 
 // 2. Feedback scoring, including duplicate letters.
 check('all correct', JSON.stringify(scoreFeedback('brunch', 'brunch')) === JSON.stringify(['correct', 'correct', 'correct', 'correct', 'correct', 'correct']));
